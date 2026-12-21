@@ -33,10 +33,14 @@ const Map<String, String> _osToPathStyle = <String, String>{
 /// Return `null` if there were no viable candidates, meaning the executable
 /// could not be found.
 ///
+/// If [environment] contains `PATH`, then its directories are searched before
+/// those in the `PATH` of [platform].
+///
 /// If [platform] is not specified, it will default to the current platform.
 String? getExecutablePath(
   String executable,
   String? workingDirectory, {
+  Map<String, String>? environment,
   Platform platform = const LocalPlatform(),
   FileSystem fs = const LocalFileSystem(),
   bool throwOnFailure = false,
@@ -76,7 +80,7 @@ String? getExecutablePath(
   // Deal with commands that specify a relative or absolute path differently.
   final List<String> searchPath = executableContainsSeparator
       ? <String>[workingDirectory]
-      : platform.environment['PATH']!.split(pathSeparator);
+      : _getSearchPath(environment, platform, pathSeparator);
 
   final List<String> candidates = _getCandidatePaths(
     executable,
@@ -132,6 +136,27 @@ String? getExecutablePath(
     }
   }
   return null;
+}
+
+/// Returns the directories in the `PATH` of [environment], if it has one,
+/// followed by those in the `PATH` of [platform], without duplicates.
+///
+/// Variable names are case-insensitive on Windows, where `PATH` is commonly
+/// spelled `Path`.
+List<String> _getSearchPath(
+  Map<String, String>? environment,
+  Platform platform,
+  String pathSeparator,
+) {
+  return <String>{
+    if (environment != null)
+      for (final MapEntry<String, String> entry in environment.entries)
+        if ((platform.isWindows ? entry.key.toUpperCase() : entry.key) ==
+                'PATH' &&
+            entry.value.isNotEmpty)
+          ...entry.value.split(pathSeparator),
+    ...platform.environment['PATH']!.split(pathSeparator),
+  }.toList();
 }
 
 /// Returns all possible combinations of `$searchPath\$command.$ext` for
