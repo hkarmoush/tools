@@ -322,6 +322,21 @@ void main() {
         );
         expect(executablePath, isNull);
       });
+
+      test('matches PATH in environment case-insensitively', () {
+        fs.file(fs.path.join(dir1.path, 'bla.exe')).createSync();
+        final String expectedPath = fs.path.join(dir3.path, 'bla.exe');
+        fs.file(expectedPath).createSync();
+
+        final String? executablePath = getExecutablePath(
+          'bla',
+          workingDir.path,
+          environment: <String, String>{'Path': dir3.path},
+          platform: platform,
+          fs: fs,
+        );
+        _expectSamePath(executablePath, expectedPath);
+      });
     });
 
     group('on Linux', () {
@@ -430,6 +445,90 @@ void main() {
           );
         },
       );
+
+      group('with environment', () {
+        test('searches its PATH before the parent PATH', () {
+          fs.file(fs.path.join(dir1.path, 'bla')).createSync();
+          final String expectedPath = fs.path.join(dir3.path, 'bla');
+          fs.file(expectedPath).createSync();
+
+          final String? executablePath = getExecutablePath(
+            'bla',
+            workingDir.path,
+            environment: <String, String>{'PATH': dir3.path},
+            platform: platform,
+            fs: fs,
+          );
+          _expectSamePath(executablePath, expectedPath);
+        });
+
+        test('falls back to the parent PATH', () {
+          final String expectedPath = fs.path.join(dir1.path, 'bla');
+          fs.file(expectedPath).createSync();
+
+          final String? executablePath = getExecutablePath(
+            'bla',
+            workingDir.path,
+            environment: <String, String>{'PATH': dir3.path},
+            platform: platform,
+            fs: fs,
+          );
+          _expectSamePath(executablePath, expectedPath);
+        });
+
+        test('searches each directory only once', () {
+          expect(
+            () => getExecutablePath(
+              'bla',
+              workingDir.path,
+              environment: <String, String>{
+                'PATH': '${dir3.path}:${dir1.path}',
+              },
+              platform: platform,
+              fs: fs,
+              throwOnFailure: true,
+            ),
+            throwsA(
+              isA<ProcessPackageExecutableNotFoundException>().having(
+                (ProcessPackageExecutableNotFoundException e) => e.searchPath,
+                'searchPath',
+                <String>[dir3.path, dir1.path, dir2.path],
+              ),
+            ),
+          );
+        });
+
+        test('ignores an empty PATH', () {
+          fs.currentDirectory = workingDir;
+          fs.file(fs.path.join(workingDir.path, 'bla')).createSync();
+          final String expectedPath = fs.path.join(dir1.path, 'bla');
+          fs.file(expectedPath).createSync();
+
+          final String? executablePath = getExecutablePath(
+            'bla',
+            workingDir.path,
+            environment: <String, String>{'PATH': ''},
+            platform: platform,
+            fs: fs,
+          );
+          _expectSamePath(executablePath, expectedPath);
+        });
+
+        test('uses the parent PATH if it has no PATH', () {
+          final String expectedPath = fs.path.join(dir1.path, 'bla');
+          fs.file(expectedPath).createSync();
+
+          // Variable names are case-sensitive here, so 'Path' is unrelated.
+          final String? executablePath = getExecutablePath(
+            'bla',
+            workingDir.path,
+            environment: <String, String>{'Path': dir3.path},
+            platform: platform,
+            fs: fs,
+          );
+          _expectSamePath(executablePath, expectedPath);
+        });
+      });
     });
   });
   group('Real Filesystem', () {
@@ -635,6 +734,55 @@ void main() {
         );
       },
     );
+
+    group('finds executables in the PATH of environment', () {
+      const ProcessManager processManager = LocalProcessManager();
+      const List<String> command = <String>['process_test_tool'];
+      late Map<String, String> environment;
+
+      setUp(() {
+        environment = <String, String>{'PATH': pathDir1.path};
+        if (io.Platform.isWindows) {
+          pathDir1
+              .childFile('process_test_tool.bat')
+              .writeAsStringSync('@echo hello\r\n');
+        } else {
+          final File tool = pathDir1.childFile('process_test_tool')
+            ..writeAsStringSync('#!/bin/sh\necho hello\n');
+          io.Process.runSync('chmod', <String>['+x', tool.path]);
+        }
+      });
+
+      test('with start', () async {
+        final io.Process process = await processManager.start(
+          command,
+          environment: environment,
+        );
+        expect(
+          await process.stdout.transform(io.systemEncoding.decoder).join(),
+          contains('hello'),
+        );
+        expect(await process.exitCode, 0);
+      });
+
+      test('with run', () async {
+        final io.ProcessResult result = await processManager.run(
+          command,
+          environment: environment,
+        );
+        expect(result.exitCode, 0);
+        expect(result.stdout, contains('hello'));
+      });
+
+      test('with runSync', () {
+        final io.ProcessResult result = processManager.runSync(
+          command,
+          environment: environment,
+        );
+        expect(result.exitCode, 0);
+        expect(result.stdout, contains('hello'));
+      });
+    });
 
     group('can actually execute files', () {
       void testCompileAndExecute(File mainFile) {

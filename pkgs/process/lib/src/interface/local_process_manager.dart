@@ -25,6 +25,11 @@ import 'process_manager.dart';
 /// elements to derive the executable and arguments that should be passed to
 /// the underlying `dart:io` methods. Thus, the degenerate case of
 /// `List<String>` will trivially work as expected.
+///
+/// If the `environment` passed to [start], [run] or [runSync] contains `PATH`,
+/// then the executable is searched for in that `PATH` first, and then in the
+/// `PATH` of the parent process. If `runInShell` is `true`, then the shell
+/// searches for the executable instead.
 class LocalProcessManager implements ProcessManager {
   /// Creates a new `LocalProcessManager`.
   const LocalProcessManager();
@@ -40,7 +45,7 @@ class LocalProcessManager implements ProcessManager {
   }) {
     try {
       return Process.start(
-        _getExecutable(command, workingDirectory, runInShell),
+        _getExecutable(command, workingDirectory, environment, runInShell),
         _getArguments(command),
         workingDirectory: workingDirectory,
         environment: environment,
@@ -68,7 +73,7 @@ class LocalProcessManager implements ProcessManager {
   }) {
     try {
       return Process.run(
-        _getExecutable(command, workingDirectory, runInShell),
+        _getExecutable(command, workingDirectory, environment, runInShell),
         _getArguments(command),
         workingDirectory: workingDirectory,
         environment: environment,
@@ -97,7 +102,7 @@ class LocalProcessManager implements ProcessManager {
   }) {
     try {
       return Process.runSync(
-        _getExecutable(command, workingDirectory, runInShell),
+        _getExecutable(command, workingDirectory, environment, runInShell),
         _getArguments(command),
         workingDirectory: workingDirectory,
         environment: environment,
@@ -127,6 +132,7 @@ class LocalProcessManager implements ProcessManager {
 String _getExecutable(
   List<dynamic> command,
   String? workingDirectory,
+  Map<String, String>? environment,
   bool runInShell,
 ) {
   final String commandName = command.first.toString();
@@ -136,6 +142,7 @@ String _getExecutable(
   return getExecutablePath(
     commandName,
     workingDirectory,
+    environment: environment,
     throwOnFailure: true,
   )!;
 }

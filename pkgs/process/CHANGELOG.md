@@ -1,5 +1,8 @@
 ## 5.0.7-wip
 
+* Fix `LocalProcessManager` to search for the executable in the `PATH` of the
+  `environment` argument, if it has one, before the parent's `PATH`.
+
 ## 5.0.6
 
 * Add an example app.
